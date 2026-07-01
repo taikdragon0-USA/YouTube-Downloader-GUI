@@ -5,6 +5,7 @@ YouTube Downloader - Core downloader module
 
 import os
 import re
+import shutil
 import threading
 from urllib.parse import urlparse, parse_qs
 import yt_dlp
@@ -99,6 +100,28 @@ class Downloader:
     def __init__(self):
         self._cancel_events = {}
         self._lock = threading.Lock()
+
+    @staticmethod
+    def _find_ffmpeg() -> str:
+        """自动检测 ffmpeg 位置 — 优先 PATH，其次常见安装路径"""
+        ffmpeg = shutil.which('ffmpeg')
+        if ffmpeg:
+            return ffmpeg
+        # Windows 常见安装路径
+        common_paths = [
+            os.path.expandvars(r'%LOCALAPPDATA%\Microsoft\WinGet\Links\ffmpeg.exe'),
+            r'C:\ProgramData\chocolatey\bin\ffmpeg.exe',
+            r'C:\Program Files\ffmpeg\bin\ffmpeg.exe',
+            r'C:\ffmpeg\bin\ffmpeg.exe',
+        ]
+        for p in common_paths:
+            if os.path.exists(p):
+                return p
+        # macOS / Linux
+        for p in ['/usr/local/bin/ffmpeg', '/usr/bin/ffmpeg', '/opt/homebrew/bin/ffmpeg']:
+            if os.path.exists(p):
+                return p
+        return None
 
     def _get_base_opts(self):
         """获取基础 yt_dlp 选项"""
@@ -214,7 +237,8 @@ class Downloader:
                  embed_thumbnail: bool = False, write_subs: bool = False,
                  sub_langs: list = None, cookies_from: str = '',
                  proxy: str = '', progress_callback=None, status_callback=None,
-                 task_id: str = '', limit_speed: str = '') -> bool:
+                 task_id: str = '', limit_speed: str = '',
+                 archive_enabled: bool = False, archive_file: str = '') -> bool:
         """
         下载视频
         返回 True 表示成功，False 表示被取消
@@ -268,8 +292,12 @@ class Downloader:
                 'merge_output_format': ext_pref,
                 'consoletitle': False,
                 'js_runtimes': {'node': {}},
-                'ffmpeg_location': r'C:\Users\Michael\AppData\Local\Microsoft\WinGet\Links',
             }
+
+            # ffmpeg 自动检测
+            ffmpeg_path = self._find_ffmpeg()
+            if ffmpeg_path:
+                ydl_opts['ffmpeg_location'] = ffmpeg_path
 
             # Cookie
             if cookies_from and cookies_from != 'none':
@@ -288,6 +316,12 @@ class Downloader:
                     ydl_opts['ratelimit'] = int(limit_speed) * 1024  # KB to bytes
                 except ValueError:
                     pass
+
+            # Download archive
+            if archive_enabled:
+                archive_path = archive_file or os.path.join(
+                    os.path.dirname(os.path.abspath(__file__)), 'archive.txt')
+                ydl_opts['download_archive'] = archive_path
 
             last_status = {}
 
